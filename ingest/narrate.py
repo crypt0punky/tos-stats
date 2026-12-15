@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+from datetime import date
 
 from anthropic import AsyncAnthropic, APIError
 
@@ -65,6 +66,20 @@ def _format_history(history_rows: list, n: int = 12) -> str:
             f"  {r['report_date']}: AM Net {r['am_net']:>9}  LF Net {r['lf_net']:>9}  OI {r['open_interest']:>9}"
         )
     return "\n".join(lines)
+
+
+def period_note(report_date: str, prev_date: str | None, preliminary: bool) -> str:
+    """Строка для промптов: на какую дату позиции и с чем сравнивается WoW."""
+    note = f"ДАТА ПОЗИЦИЙ: {report_date}."
+    if prev_date:
+        days = (date.fromisoformat(report_date) - date.fromisoformat(prev_date)).days
+        note += f" WoW = изменение с {prev_date}, дней: {days}."
+    if preliminary:
+        note += (
+            " Неделя еще не закрыта, ее закроет следующий отчет."
+            " Не называй это изменение итогом недели."
+        )
+    return note
 
 
 def _build_pair_user_prompt(pair: str, metrics, history_rows: list, cross_pair_summary: str) -> str:
@@ -215,6 +230,7 @@ async def generate_all(
     pair_metrics_list: list,
     history_by_pair: dict[str, list],
     aggregate,
+    period: str = "",
 ) -> dict[str, dict]:
     """Сгенерировать narrative для всех пар + aggregate.
 
@@ -246,7 +262,8 @@ async def generate_all(
     # риск burst-thresholds. Sequential 7 запросов ~30-50 сек.
     for m in pair_metrics_list:
         log.info("Generating narrative for %s", m.pair)
-        prompt = _build_pair_user_prompt(m.pair, m, history_by_pair[m.pair], cross_summary)
+        prompt = f"{period}\n\n" + _build_pair_user_prompt(
+            m.pair, m, history_by_pair[m.pair], cross_summary)
         try:
             out[m.pair] = await _generate_one(client, prompt, m.pair)
         except Exception as e:
@@ -254,7 +271,7 @@ async def generate_all(
             out[m.pair] = _fallback_narrative(m)
 
     log.info("Generating narrative for DXY aggregate")
-    prompt = _build_aggregate_user_prompt(aggregate, pair_metrics_list)
+    prompt = f"{period}\n\n" + _build_aggregate_user_prompt(aggregate, pair_metrics_list)
     try:
         out["DXY"] = await _generate_one(client, prompt, "DXY")
     except Exception as e:
@@ -271,7 +288,9 @@ async def generate_all(
     return out
 
 
-async def generate_tldr(pair_metrics_list: list, aggregate, narratives: dict) -> str:
+async def generate_tldr(
+    pair_metrics_list: list, aggregate, narratives: dict, period: str = ""
+) -> str:
     """Cross-pair синтез для главной страницы (TLDR блок).
 
     Отдельный запрос к Sonnet -- видит все narratives и метрики, выдаёт 3-4 предложения.
@@ -289,7 +308,9 @@ async def generate_tldr(pair_metrics_list: list, aggregate, narratives: dict) ->
         f"  {m.pair}: tag={m.tag}, W3y={m.williams_3y}, AM Net {m.am_net:+}, WoW {m.am_wow:+}"
         for m in pair_metrics_list
     )
-    user_prompt = f"""СОСТОЯНИЕ ПАР НА НЕДЕЛЕ:
+    user_prompt = f"""{period}
+
+СОСТОЯНИЕ ПАР НА НЕДЕЛЕ:
 {pairs_summary}
 
 DXY AGGREGATE: tag={aggregate.tag}, W3y={aggregate.williams_3y}, Weighted Net {aggregate.weighted_net:+}, WoW {aggregate.wow:+}

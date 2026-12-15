@@ -55,8 +55,14 @@ function directionOf(p) {
   if (!p || p.tag === "neutral") return null;
   return p.am_net >= 0 ? "long" : "short";
 }
+function positionsLabel() {
+  const d = (DATA.report_date || "").split("-").reverse().join(".");
+  return (d || "-") + (DATA.preliminary ? " (предварительно)" : "");
+}
 function setHeroMeta() {
   document.getElementById("meta-week").textContent = `${DATA.week} · ${DATA.year}`;
+  const rep = document.getElementById("meta-report");
+  if (rep) rep.textContent = positionsLabel();
   const upd = (DATA.updated_at || "").slice(0, 10).replace(/-/g, ".");
   document.getElementById("meta-updated").textContent = upd
     ? `${upd.split(".").reverse().join(".")}`
@@ -236,7 +242,7 @@ function renderDetail(pairId) {
   const dir = directionOf(p) || (p.isAggregate && p.am_net >= 0 ? "long" : (p.isAggregate ? "short" : null));
   const dotHtml = dir ? `<span class="tag-dot ${dir}"></span>` : "";
   const headerDirClass = dir ? `dir-${dir}` : "";
-  const dataLabel = `Неделя ${DATA.week} · ${DATA.year}`;
+  const dataLabel = `Позиции на ${positionsLabel()} · неделя ${DATA.week}`;
 
   const c = document.getElementById("detail-content");
   c.innerHTML = `

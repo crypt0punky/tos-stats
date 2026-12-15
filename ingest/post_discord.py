@@ -46,6 +46,21 @@ def _format_number(n: int, signed: bool = False) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+def _ddmm(iso_date: str) -> str:
+    """'2026-12-14' -> '14.12'."""
+    return f"{iso_date[8:10]}.{iso_date[5:7]}"
+
+
+def _period_line(snapshot: dict) -> str:
+    """С какой датой сравнение - отчетов в неделе два, без даты посты путаются."""
+    cur = _ddmm(snapshot["report_date"])
+    prev = snapshot.get("prev_report_date")
+    if snapshot.get("preliminary"):
+        since = f", изменения с {_ddmm(prev)}" if prev else ""
+        return f"Предварительно: позиции на {cur}{since}. Неделю закроет следующий отчет."
+    return f"Изменения за неделю: с {_ddmm(prev)} по {cur}." if prev else f"Позиции на {cur}."
+
+
 def _build_weekly_embed(snapshot: dict, site_url: str) -> dict:
     """Главный embed - сводка по 6 парам + DXY aggregate.
 
@@ -80,8 +95,8 @@ def _build_weekly_embed(snapshot: dict, site_url: str) -> dict:
     site_link = f"\n\n**→ [Полный разбор на {domain}]({site_url})**"
 
     embed = {
-        "title": f"TOS COT Snapshot · Неделя {snapshot['week']} · {snapshot['year']}",
-        "description": f"{tldr_plain}\n\n{table}{site_link}",
+        "title": f"TOS COT Snapshot · Позиции на {_ddmm(snapshot['report_date'])} · Неделя {snapshot['week']}",
+        "description": f"{_period_line(snapshot)}\n\n{tldr_plain}\n\n{table}{site_link}",
         "color": EMBED_COLOR_DEFAULT,
         "url": site_url,
         "footer": {
@@ -174,7 +189,8 @@ async def post_weekly(snapshot: dict, site_url: str = "https://crypt0punky.githu
 
     await asyncio.sleep(2)  # rate-limit friendly
 
-    swing_role = os.environ.get("DISCORD_SWING_ROLE_ID")
+    # Роль дергаем раз в неделю: по предварительному отчету (среда) без пинга.
+    swing_role = None if snapshot.get("preliminary") else os.environ.get("DISCORD_SWING_ROLE_ID")
     if swing_role:
         content = f"<@&{swing_role}> экстремальный positioning на неделе"
     else:

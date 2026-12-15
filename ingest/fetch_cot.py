@@ -132,18 +132,21 @@ async def fetch_all_pairs(since_date: str | None = None, limit: int = 200) -> li
     return out
 
 
-async def fetch_with_retry(since_date: str | None = None) -> list[dict]:
+async def fetch_with_retry(
+    since_date: str | None = None,
+    max_attempts: int = config.RETRY_MAX_ATTEMPTS,
+) -> list[dict]:
     """Загрузка с retry если CFTC ещё не выложили свежие данные.
 
     Возвращает rows. Если за все попытки пусто - возвращает пустой список
     (caller решает что делать -- скорее всего holiday week, ждать следующего раза).
     """
-    for attempt in range(1, config.RETRY_MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         try:
             rows = await fetch_all_pairs(since_date=since_date)
         except CFTCFetchError as e:
-            log.warning("Attempt %d/%d: %s", attempt, config.RETRY_MAX_ATTEMPTS, e)
-            if attempt == config.RETRY_MAX_ATTEMPTS:
+            log.warning("Attempt %d/%d: %s", attempt, max_attempts, e)
+            if attempt == max_attempts:
                 raise
             await asyncio.sleep(config.RETRY_DELAY_SEC)
             continue
@@ -153,8 +156,8 @@ async def fetch_with_retry(since_date: str | None = None) -> list[dict]:
             return rows
 
         # Пустой ответ значит CFTC ещё не выложили обновление.
-        log.info("Attempt %d: no new data, sleep %ds", attempt, config.RETRY_DELAY_SEC)
-        if attempt == config.RETRY_MAX_ATTEMPTS:
+        log.info("Attempt %d/%d: no new data", attempt, max_attempts)
+        if attempt == max_attempts:
             return []
         await asyncio.sleep(config.RETRY_DELAY_SEC)
 

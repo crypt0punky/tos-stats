@@ -5,7 +5,7 @@
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import config
@@ -18,6 +18,11 @@ def _iso_week(report_date_str: str) -> tuple[int, int]:
     d = datetime.strptime(report_date_str, "%Y-%m-%d")
     iso = d.isocalendar()
     return iso.year, iso.week
+
+
+def is_preliminary(report_date: str) -> bool:
+    """Позиции на понедельник = неделя еще не закрыта, в пятницу придет среда."""
+    return date.fromisoformat(report_date).weekday() == 0
 
 
 def build_snapshot(
@@ -68,6 +73,8 @@ def build_snapshot(
         "week": week,
         "year": year,
         "report_date": report_date,
+        "preliminary": is_preliminary(report_date),
+        "prev_report_date": None,  # заполняется в attach_history
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "tldr": tldr,
         "pairs": pairs_out,
@@ -101,6 +108,9 @@ def attach_history(snapshot: dict, history_by_pair: dict[str, list]) -> None:
     Изменяет snapshot in-place. Формат: history[pair_id] = list rows (новые первые).
     """
     n = config.TABLE_WEEKS_SHOW
+    first = next(iter(history_by_pair.values()), [])
+    if len(first) > 1:
+        snapshot["prev_report_date"] = first[1]["report_date"]
     for pair, rows in history_by_pair.items():
         snapshot["history"][pair] = [
             {

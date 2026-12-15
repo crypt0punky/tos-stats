@@ -1,7 +1,9 @@
 """SQLite слой для tos-stats.
 
 Schema:
-  reports - сырые COT-репорты с CFTC, одна строка = одна пара × одна неделя.
+  reports - сырые COT-репорты с CFTC, одна строка = одна пара × один отчет.
+  С 16.12.2026 отчетов два в неделю (позиции на понедельник и на среду), в базе
+  лежат оба. Расчеты получают недельный ряд - см. weekly_points().
 
 Идемпотентность: INSERT OR REPLACE на (pair, report_date).
 """
@@ -9,7 +11,7 @@ Schema:
 import logging
 import sqlite3
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterable
 
@@ -20,7 +22,7 @@ log = logging.getLogger(__name__)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reports (
     pair TEXT NOT NULL,
-    report_date TEXT NOT NULL,  -- YYYY-MM-DD (Tuesday-as-of-date)
+    report_date TEXT NOT NULL,  -- YYYY-MM-DD, дата позиций (до 12.2026 вторник, дальше пн и ср)
     am_long INTEGER NOT NULL,
     am_short INTEGER NOT NULL,
     am_net INTEGER NOT NULL,
@@ -89,23 +91,40 @@ def save_reports(rows: Iterable[dict], db_path: str | None = None) -> int:
     return count
 
 
+def weekly_points(rows: list) -> list:
+    """Одна точка на неделю: последний по дате позиций отчет каждой ISO-недели.
+
+    rows - отчеты одной пары, новые первыми. Порядок сохраняется. То же правило в
+    TOS Markets, чтобы цифры совпадали. Все окна ниже по цепочке (неделя, месяц,
+    3 месяца, 156/52/26) считают элементы списка, поэтому ряд обязан быть недельным.
+    """
+    out = []
+    seen = set()
+    for r in rows:
+        week = date.fromisoformat(r["report_date"]).isocalendar()[:2]
+        if week in seen:
+            continue
+        seen.add(week)
+        out.append(r)
+    return out
+
+
 def get_history(
     pair: str,
     weeks: int = config.HISTORY_WEEKS_KEEP,
     db_path: str | None = None,
 ) -> list[sqlite3.Row]:
-    """Последние N недель отчётов по паре, новые первыми."""
+    """Последние N недель по паре, новые первыми, одна точка на неделю."""
     with connect(db_path) as conn:
         rows = conn.execute(
             """
             SELECT * FROM reports
              WHERE pair = ?
              ORDER BY report_date DESC
-             LIMIT ?
             """,
-            (pair, weeks),
+            (pair,),
         ).fetchall()
-    return list(rows)
+    return weekly_points(rows)[:weeks]
 
 
 def get_latest_date(db_path: str | None = None) -> str | None:
@@ -120,19 +139,15 @@ def trim_old(weeks_keep: int = config.HISTORY_WEEKS_KEEP, db_path: str | None = 
     deleted = 0
     with connect(db_path) as conn:
         for pair in config.PAIRS.keys():
-            cutoff_row = conn.execute(
-                """
-                SELECT report_date FROM reports
-                 WHERE pair = ?
-                 ORDER BY report_date DESC
-                 LIMIT 1 OFFSET ?
-                """,
-                (pair, weeks_keep),
-            ).fetchone()
-            if cutoff_row:
+            # Граница по календарю, а не по числу строк: отчетов в неделе два.
+            newest = conn.execute(
+                "SELECT MAX(report_date) AS d FROM reports WHERE pair = ?", (pair,)
+            ).fetchone()["d"]
+            if newest:
+                cutoff = date.fromisoformat(newest) - timedelta(weeks=weeks_keep)
                 cur = conn.execute(
                     "DELETE FROM reports WHERE pair = ? AND report_date < ?",
-                    (pair, cutoff_row["report_date"]),
+                    (pair, cutoff.isoformat()),
                 )
                 deleted += cur.rowcount
     if deleted:

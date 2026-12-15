@@ -24,11 +24,11 @@ tos-stats/
 │   ├── styles.css
 │   ├── app.js               # fetch /data/current.json + render
 │   └── data/
-│       ├── current.json     # перезаписывается каждую пятницу
+│       ├── current.json     # перезаписывается с каждым отчетом (ср и пт)
 │       └── archive/         # snapshot copies (YYYY-WNN.json)
 ├── deploy/
 │   ├── tos-stats.service    # systemd unit (oneshot)
-│   ├── tos-stats.timer      # systemd timer (Fri 21:32 CET)
+│   ├── tos-stats.timer      # systemd timer (пн-пт 15:35 Нью-Йорк)
 │   ├── setup.sh             # инициальная установка на Callisto
 │   └── post-merge.hook      # auto-reload requirements + systemd при git pull
 ├── tests/
@@ -64,7 +64,7 @@ Equity-индексы, commodities, bonds НЕ покрываем -- для FX-�
 
 ## Pipeline schedule
 
-Cron: `Fri 21:32 Europe/Berlin` (= CFTC publish 15:30 ET + 2 мин запас).
+Таймер: `Mon..Fri 15:35 America/New_York`. CFTC публикует в среду и пятницу в 15:30 ET, остальные дни - одна тихая проверка на случай праздничного сдвига.
 
 Этапы (один проход):
 1. `fetch_cot.py` -- запрос на Socrata API CFTC, retry до 02:00 если задержка

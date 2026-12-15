@@ -18,7 +18,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,4 +27,12 @@ jobs:
         with:
           path: web
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # 11.12.2026 GitHub не нашел только что загруженный артефакт, сайт остался
+      # со старым отчетом. Одна повторная попытка; упала и она - запуск красный.
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
